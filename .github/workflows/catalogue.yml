@@ -71,6 +71,15 @@ jobs:
           apt-get update -qq
           apt-get install -y -qq build-essential cmake curl ca-certificates git python3 python3-numpy patch
 
+      - name: credential check
+        env:
+          PAT: ${{ secrets.ENGINE_PAT }}
+        run: |
+          if [ -z "${PAT:-}" ]; then
+            echo "::error::The engine repositories are private and no ENGINE_PAT secret is configured here, so this run cannot clone them and nothing was compared. Run the catalogue from a workflow inside the engine repositories, where their own credentials exist."
+            exit 1
+          fi
+
       - name: sources
         env:
           PAT: ${{ secrets.ENGINE_PAT }}

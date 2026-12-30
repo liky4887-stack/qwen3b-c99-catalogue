@@ -68,6 +68,7 @@ PROMPTS = [
 BY_ID = {p[0]: p for p in PROMPTS}
 
 PRESETS = {
+    "quick": [("en_hello", 4)],
     "smoke": [("en_hello", 8), ("ar_hello", 8)],
     "catalogue": [(p[0], 64) for p in PROMPTS],
     # 200 and 300 generated tokens, one English and one Arabic prompt. The long-context

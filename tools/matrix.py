@@ -16,6 +16,7 @@ the frozen criterion (greedy tokens identical) and the frozen Q4_K/Q6_K toleranc
 (2e-2 max abs logit error) without changing either.
 """
 
+import glob
 import json
 import os
 import subprocess
@@ -194,7 +195,13 @@ def run_case(pid, prompt, n, tag=""):
     mine = run_mine(ids, n, ctx, minedir)
     rows = compare_steps(refdir, minedir, n)
 
+    # A step comparison must prove it compared the steps it claims to. A dump flag that
+    # silently writes nothing would otherwise look like a perfect match, so the number of
+    # step files on each side is counted and a short count is INCOMPLETE, never a pass.
+    ref_files = len(glob.glob(os.path.join(refdir, "step*.bin")))
+    mine_files = len(glob.glob(os.path.join(minedir, "step*.bin")))
     have = [r for r in rows if r]
+    complete = len(have) == n and ref_files >= n and mine_files >= n
     first_tok = next((r["step"] for r in have if r["ref_tok"] != r["mine_tok"]), None)
     first_logit = next((r["step"] for r in have if not r["bits_equal"]), None)
     at = next((r for r in have if r["step"] == (first_tok if first_tok is not None else first_logit)), None)
@@ -207,6 +214,9 @@ def run_case(pid, prompt, n, tag=""):
         "gen": n,
         "ctx": ctx,
         "steps_compared": len(have),
+        "ref_step_files": ref_files,
+        "mine_step_files": mine_files,
+        "complete": complete,
         "first_token_diff_step": first_tok,
         "first_logit_diff_step": first_logit,
         "max_abs_at_first_diff": None if at is None else round(at["max_abs"], 6),
@@ -218,7 +228,8 @@ def run_case(pid, prompt, n, tag=""):
         "logits_bit_identical": all_identical,
         "tokens_identical": first_tok is None,
         "within_frozen_tolerance": worst <= TOL_ABS,
-        "verdict": "PASS" if (first_tok is None and worst <= TOL_ABS) else "FAIL",
+        "verdict": ("INCOMPLETE" if not complete else
+                    "PASS" if (first_tok is None and worst <= TOL_ABS) else "FAIL"),
         "ref_seconds": ref["seconds"],
         "mine_seconds": mine["seconds"],
         "mine_stats": mine["stats"],
@@ -243,7 +254,8 @@ def parity_check():
         "mine": MINE,
         "mine_alt": MINE_ALT,
         "steps": len(have),
-        "identical": bool(have) and all(r["bits_equal"] for r in have),
+        "expected_steps": n,
+        "identical": len(have) == n and all(r["bits_equal"] for r in have),
         "max_abs": max((r["max_abs"] for r in have), default=None),
     }
 

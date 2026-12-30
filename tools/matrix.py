@@ -71,6 +71,9 @@ PRESETS = {
     "quick": [("en_hello", 4)],
     "smoke": [("en_hello", 8), ("ar_hello", 8)],
     "catalogue": [(p[0], 64) for p in PROMPTS],
+    # retry a named set: RETRY_IDS="code_py,ar_list" RETRY_GEN=64
+    "retry": [(pid.strip(), int(os.environ.get("RETRY_GEN", "64")))
+              for pid in os.environ.get("RETRY_IDS", "").split(",") if pid.strip()],
     # 200 and 300 generated tokens, one English and one Arabic prompt. The long-context
     # prompt is dropped here: its prefill alone costs 25 minutes at the engine's measured
     # 5 s per prompt token, and it adds nothing the 200/300 English case does not show.

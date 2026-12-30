@@ -242,6 +242,12 @@ def parity_check():
 def main():
     os.makedirs(OUT, exist_ok=True)
     cases = PRESETS[PRESET]
+    # a shard is a slice of the case list, so the matrix can be spread over several
+    # runners: shard k of n takes every n-th case.
+    shards = int(os.environ.get("SHARDS", "1"))
+    shard = int(os.environ.get("SHARD", "0"))
+    if shards > 1:
+        cases = [c for i, c in enumerate(cases) if i % shards == shard]
     results = []
     for pid, n in cases:
         _, lang, prompt = BY_ID[pid]
@@ -260,6 +266,7 @@ def main():
 
     summary = {
         "preset": PRESET,
+        "shard": "%d/%d" % (int(os.environ.get("SHARD", "0")), int(os.environ.get("SHARDS", "1"))),
         "model": MODEL,
         "engine": MINE,
         "engine_alt": MINE_ALT,

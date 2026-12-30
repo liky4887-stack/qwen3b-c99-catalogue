@@ -32,6 +32,9 @@ jobs:
     runs-on: ubuntu-latest
     container: ubuntu:22.04
     timeout-minutes: 240
+    defaults:
+      run:
+        shell: bash
     env:
       MODEL: /tmp/models/model.gguf
       TOK: /tmp/tok

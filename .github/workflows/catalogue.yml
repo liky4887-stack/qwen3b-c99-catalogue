@@ -1,0 +1,145 @@
+name: catalogue
+
+# FIND-side harness: run the C99 engine and the pinned llama.cpp reference over a prompt
+# set and record every disagreement. It changes no engine source; it only builds what the
+# two engine repositories already contain at the refs given here and measures.
+#
+# Reference configuration is the pinned one in gguf-c99 docs/reference-config.md: llama.cpp
+# 7b923e60, every SIMD extension off, fp contract off, ubuntu:22.04, F32 KV cache, flash
+# attention off, two threads.
+
+on:
+  workflow_dispatch:
+    inputs:
+      preset:
+        description: "smoke | catalogue | lengths"
+        required: false
+        default: "catalogue"
+      engine_ref:
+        description: "qwen2.5-3b-c99 ref (branch, tag or sha)"
+        required: false
+        default: "main"
+      gate_ref:
+        description: "gguf-c99 ref (branch, tag or sha)"
+        required: false
+        default: "main"
+
+permissions:
+  contents: read
+
+jobs:
+  catalogue:
+    runs-on: ubuntu-latest
+    container: ubuntu:22.04
+    timeout-minutes: 240
+    env:
+      MODEL: /tmp/models/model.gguf
+      TOK: /tmp/tok
+      REF: /tmp/dump
+      MINE: /workspace/engine/qwen2c99
+      MINE_ALT: /workspace/gate/gguf-c99
+      OUT: /tmp/out
+      PRESET: ${{ github.event.inputs.preset }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: toolchain
+        run: |
+          apt-get update -qq
+          apt-get install -y -qq build-essential cmake curl ca-certificates git python3 python3-numpy patch
+
+      - name: sources
+        env:
+          PAT: ${{ secrets.ENGINE_PAT }}
+        run: |
+          set -euo pipefail
+          echo "::add-mask::$PAT"
+          AUTH="Authorization: Basic $(printf 'x-access-token:%s' "$PAT" | base64 -w0)"
+          rm -rf /workspace/gate /workspace/engine
+          git -c http.extraheader="$AUTH" clone --quiet https://github.com/liky4887-stack/gguf-c99.git /workspace/gate
+          git -c http.extraheader="$AUTH" clone --quiet https://github.com/liky4887-stack/qwen2.5-3b-c99.git /workspace/engine
+          git -C /workspace/gate checkout --quiet "${{ github.event.inputs.gate_ref }}"
+          git -C /workspace/engine checkout --quiet "${{ github.event.inputs.engine_ref }}"
+          echo "gate   $(git -C /workspace/gate rev-parse HEAD)"
+          echo "engine $(git -C /workspace/engine rev-parse HEAD)"
+
+      - name: model cache
+        id: model-cache
+        uses: actions/cache@v4
+        with:
+          path: /tmp/models
+          key: model-qwen2.5-3b-instruct-q4km-5ee4f07c
+
+      - name: fetch the model
+        if: steps.model-cache.outputs.cache-hit != 'true'
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/models
+          curl -sSL -o /tmp/models/model.gguf \
+            https://registry.ollama.ai/v2/library/qwen2.5/blobs/sha256:5ee4f07cdb9beadbbb293e85803c569b01bd37ed059d2715faa7bb405f31caa6
+          echo "5ee4f07cdb9beadbbb293e85803c569b01bd37ed059d2715faa7bb405f31caa6  /tmp/models/model.gguf" | sha256sum -c -
+      - name: model check
+        run: |
+          set -euo pipefail
+          echo "5ee4f07cdb9beadbbb293e85803c569b01bd37ed059d2715faa7bb405f31caa6  /tmp/models/model.gguf" | sha256sum -c -
+
+      - name: reference cache
+        id: ref-cache
+        uses: actions/cache@v4
+        with:
+          path: /tmp/llama
+          key: llama-7b923e6-scalar-v1
+
+      - name: build the reference at the pinned commit
+        if: steps.ref-cache.outputs.cache-hit != 'true'
+        run: |
+          set -euo pipefail
+          SHA=7b923e60af99239b876f33c192b736623ab573cf
+          curl -sSL -o /tmp/llama.tar.gz "https://github.com/ggml-org/llama.cpp/archive/$SHA.tar.gz"
+          tar xzf /tmp/llama.tar.gz -C /tmp
+          mv "/tmp/llama.cpp-$SHA" /tmp/llama
+          printf 'add_library(llama_vendor_stub INTERFACE)\n' > /tmp/llama/vendor/CMakeLists.txt
+          ( cd /tmp/llama && patch -p0 --forward < /workspace/gate/docs/reference-dump.patch )
+          grep -c GGUF_C99_STATES /tmp/llama/src/models/qwen2.cpp
+          cmake -S /tmp/llama -B /tmp/llama/build \
+            -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=ON \
+            -DCMAKE_C_FLAGS_RELEASE="-O2 -DNDEBUG -ffp-contract=off -fno-fast-math" \
+            -DCMAKE_CXX_FLAGS_RELEASE="-O2 -DNDEBUG -ffp-contract=off -fno-fast-math" \
+            -DGGML_NATIVE=OFF -DGGML_SSE42=OFF -DGGML_AVX=OFF -DGGML_AVX2=OFF \
+            -DGGML_FMA=OFF -DGGML_F16C=OFF -DGGML_AVX512=OFF -DGGML_BMI2=OFF \
+            -DLLAMA_BUILD_TESTS=OFF -DLLAMA_BUILD_SERVER=OFF -DLLAMA_BUILD_EXAMPLES=OFF \
+            -DLLAMA_BUILD_COMMON=OFF -DLLAMA_BUILD_TOOLS=OFF -DLLAMA_CURL=OFF
+          cmake --build /tmp/llama/build -j4 --target llama
+
+      - name: build the reference tools
+        run: |
+          set -euo pipefail
+          for t in dump tok states; do
+            g++ -O2 -std=c++17 -w -I /tmp/llama/include -I /tmp/llama/ggml/include \
+              "/workspace/gate/tools/ref/$t.cpp" -L /tmp/llama/build/bin -lllama -lggml -lggml-base \
+              -Wl,-rpath,/tmp/llama/build/bin -o "/tmp/$t"
+          done
+          ls -l /tmp/dump /tmp/tok
+
+      - name: build the engines
+        run: |
+          set -euo pipefail
+          cd /workspace/gate && make -s && chmod +x gguf-c99
+          cd /workspace/engine && make -s && chmod +x qwen2c99
+          ls -l /workspace/gate/gguf-c99 /workspace/engine/qwen2c99
+
+      - name: catalogue
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/out
+          python3 tools/matrix.py 2>&1 | tee /tmp/out/catalogue.log
+          echo "--- json ---"
+          python3 -c 'import json;d=json.load(open("/tmp/out/catalogue.json"));print(json.dumps({k:v for k,v in d.items() if k!="results"}))'
+
+      - name: keep the dumps
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: catalogue-${{ github.event.inputs.preset }}-${{ github.run_id }}
+          path: /tmp/out
+          retention-days: 14

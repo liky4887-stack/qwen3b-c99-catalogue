@@ -19,6 +19,14 @@ on:
         description: "qwen2.5-3b-c99 ref (branch, tag or sha)"
         required: false
         default: "main"
+      shard:
+        description: "shard index, 0-based"
+        required: false
+        default: "0"
+      shards:
+        description: "number of shards"
+        required: false
+        default: "1"
       gate_ref:
         description: "gguf-c99 ref (branch, tag or sha)"
         required: false
@@ -43,6 +51,8 @@ jobs:
       MINE_ALT: /workspace/gate/gguf-c99
       OUT: /tmp/out
       PRESET: ${{ github.event.inputs.preset }}
+      SHARD: ${{ github.event.inputs.shard }}
+      SHARDS: ${{ github.event.inputs.shards }}
     steps:
       - uses: actions/checkout@v4
 
@@ -143,6 +153,6 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: catalogue-${{ github.event.inputs.preset }}-${{ github.run_id }}
+          name: catalogue-${{ github.event.inputs.preset }}-s${{ github.event.inputs.shard }}-${{ github.run_id }}
           path: /tmp/out
           retention-days: 14

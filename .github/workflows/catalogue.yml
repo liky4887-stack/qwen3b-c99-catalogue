@@ -19,6 +19,14 @@ on:
         description: "qwen2.5-3b-c99 ref (branch, tag or sha)"
         required: false
         default: "main"
+      retry_ids:
+        description: "comma list of prompt ids for preset=retry"
+        required: false
+        default: ""
+      retry_gen:
+        description: "generated tokens for preset=retry"
+        required: false
+        default: "64"
       shard:
         description: "shard index, 0-based"
         required: false
@@ -51,6 +59,8 @@ jobs:
       MINE_ALT: /workspace/gate/gguf-c99
       OUT: /tmp/out
       PRESET: ${{ github.event.inputs.preset }}
+      RETRY_IDS: ${{ github.event.inputs.retry_ids }}
+      RETRY_GEN: ${{ github.event.inputs.retry_gen }}
       SHARD: ${{ github.event.inputs.shard }}
       SHARDS: ${{ github.event.inputs.shards }}
     steps:

@@ -132,10 +132,12 @@ def run_mine(ids, n, ctx, stepdir, binary=None):
     for line in out.splitlines():
         if line.startswith("generated_ids"):
             gen = line.split()[1:]
-        elif " " in line:
-            k, v = line.split(None, 1)
-            if k in ("load_time_s", "ttft_s", "generated_tokens", "decode_tokens_per_s", "peak_rss_kb"):
-                stats[k] = v
+        elif " " in line.strip():
+            parts = line.split(None, 1)
+            if len(parts) == 2 and parts[0] in (
+                    "load_time_s", "ttft_s", "generated_tokens",
+                    "decode_tokens_per_s", "peak_rss_kb"):
+                stats[parts[0]] = parts[1]
     return {"gen": gen, "seconds": round(dt, 1), "stats": stats}
 
 

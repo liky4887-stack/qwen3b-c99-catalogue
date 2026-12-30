@@ -70,7 +70,10 @@ BY_ID = {p[0]: p for p in PROMPTS}
 PRESETS = {
     "smoke": [("en_hello", 8), ("ar_hello", 8)],
     "catalogue": [(p[0], 64) for p in PROMPTS],
-    "lengths": [(pid, n) for pid in ("en_hello", "ar_hello", "long_context") for n in (200, 300)],
+    # 200 and 300 generated tokens, one English and one Arabic prompt. The long-context
+    # prompt is dropped here: its prefill alone costs 25 minutes at the engine's measured
+    # 5 s per prompt token, and it adds nothing the 200/300 English case does not show.
+    "lengths": [(pid, n) for pid in ("en_hello", "ar_hello") for n in (200, 300)],
 }
 
 
